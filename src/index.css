@@ -1,0 +1,63 @@
+@import 'tailwindcss';
+@import '@fontsource-variable/inter';
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme {
+  --font-sans: 'Inter Variable', ui-sans-serif, system-ui, sans-serif;
+}
+
+/* Семантические цвета: значения зависят от темы (светлая по умолчанию, .dark — тёмная) */
+@theme inline {
+  --color-fg: var(--fg);
+  --color-muted: var(--muted);
+  --color-line: var(--line);
+  --color-surface: var(--surface);
+  --color-surface-hover: var(--surface-hover);
+}
+
+:root {
+  color-scheme: light;
+  --fg: #18181b;
+  --muted: #71717a;
+  --line: rgb(24 24 27 / 0.1);
+  --surface: rgb(255 255 255 / 0.7);
+  --surface-hover: rgb(255 255 255 / 0.95);
+  --bg: #f6f6fb;
+}
+
+.dark {
+  color-scheme: dark;
+  --fg: #fafafa;
+  --muted: #a1a1aa;
+  --line: rgb(255 255 255 / 0.1);
+  --surface: rgb(255 255 255 / 0.04);
+  --surface-hover: rgb(255 255 255 / 0.1);
+  --bg: #08080d;
+}
+
+body {
+  min-height: 100vh;
+  background-color: var(--bg);
+  background-image:
+    radial-gradient(60rem 40rem at 15% -10%, rgb(99 102 241 / 0.2), transparent 60%),
+    radial-gradient(50rem 35rem at 90% 0%, rgb(168 85 247 / 0.14), transparent 60%);
+  background-attachment: fixed;
+  color: var(--fg);
+  -webkit-font-smoothing: antialiased;
+}
+
+@layer components {
+  .glass {
+    @apply rounded-2xl border border-line bg-surface shadow-sm backdrop-blur-xl dark:shadow-none;
+  }
+  .btn {
+    @apply rounded-xl border border-line bg-surface px-4 py-2 text-sm font-medium text-fg transition hover:bg-surface-hover active:scale-95;
+  }
+  .btn-primary {
+    @apply rounded-xl bg-gradient-to-r from-indigo-500 to-violet-500 px-5 py-2 text-sm font-semibold text-white shadow-lg shadow-indigo-500/25 transition hover:brightness-110 active:scale-95;
+  }
+  .field {
+    @apply w-full rounded-xl border border-line bg-surface px-3 py-2 text-sm text-fg placeholder-zinc-400 outline-none transition focus:border-indigo-400/60 focus:ring-4 focus:ring-indigo-500/15;
+  }
+}
