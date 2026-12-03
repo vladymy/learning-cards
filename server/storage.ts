@@ -46,3 +46,6 @@ const blobStorage: Storage = {
 }
 
 export const storage: Storage = process.env.BLOB_READ_WRITE_TOKEN ? blobStorage : fsStorage
+
+// У Blob на Hobby лимит ~15 записей в секунду — массовые операции нужно притормаживать.
+export const WRITES_RATE_LIMITED = Boolean(process.env.BLOB_READ_WRITE_TOKEN)

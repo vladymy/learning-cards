@@ -1,6 +1,6 @@
 import { randomBytes } from 'node:crypto'
 import { SEED_WORDS } from './seed.js'
-import { storage } from './storage.js'
+import { storage, WRITES_RATE_LIMITED } from './storage.js'
 
 // Группа слов — отдельный CSV со своей статистикой:
 //   users/<имя>/groups.json                  — список групп
@@ -40,18 +40,17 @@ export async function createGroup(u: string, name: string, csv: string): Promise
   return group
 }
 
-// Пакетное создание: индекс групп записывается один раз, файлы — порциями параллельно.
+// Пакетное создание: индекс групп записывается один раз. progress.json не создаём — пустой прогресс читается по умолчанию.
+// Файлы пишем порциями по 10 не быстрее раза в секунду, чтобы уложиться в лимит записей Vercel Blob.
 export async function createGroups(u: string, items: { name: string; csv: string }[]): Promise<Group[]> {
   const groups = await listGroups(u)
   const created = items.map((item) => ({ id: randomBytes(4).toString('hex'), name: item.name }))
   const CHUNK = 10
   for (let i = 0; i < created.length; i += CHUNK) {
-    await Promise.all(
-      created.slice(i, i + CHUNK).flatMap((g, j) => [
-        storage.write(wordsPath(u, g.id), items[i + j].csv),
-        storage.write(progressPath(u, g.id), '{}'),
-      ]),
-    )
+    const started = Date.now()
+    await Promise.all(created.slice(i, i + CHUNK).map((g, j) => storage.write(wordsPath(u, g.id), items[i + j].csv)))
+    const wait = 1000 - (Date.now() - started)
+    if (WRITES_RATE_LIMITED && wait > 0 && i + CHUNK < created.length) await new Promise((r) => setTimeout(r, wait))
   }
   await saveGroups(u, [...groups, ...created])
   return created
