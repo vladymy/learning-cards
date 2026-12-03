@@ -6,3 +6,4 @@ data
 *.tsbuildinfo
 .env*
 vocab
+.DS_Store
