@@ -1,12 +1,13 @@
-import { mkdir, readFile, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { dirname, join, resolve } from 'node:path'
-import { get, put } from '@vercel/blob'
+import { del, get, put } from '@vercel/blob'
 
 // Файлы пользователя лежат по путям вида users/<имя>/words.csv.
 // Локально это папка data/, на Vercel — приватный Vercel Blob (включается, если задан BLOB_READ_WRITE_TOKEN).
 export interface Storage {
   read(path: string): Promise<string | null>
   write(path: string, content: string): Promise<void>
+  remove(path: string): Promise<void>
 }
 
 const DATA_DIR = resolve('data')
@@ -25,6 +26,9 @@ const fsStorage: Storage = {
     await mkdir(dirname(file), { recursive: true })
     await writeFile(file, content)
   },
+  async remove(path) {
+    await rm(join(DATA_DIR, path), { force: true })
+  },
 }
 
 const blobStorage: Storage = {
@@ -35,6 +39,9 @@ const blobStorage: Storage = {
   },
   async write(path, content) {
     await put(path, content, { access: 'private', addRandomSuffix: false, allowOverwrite: true })
+  },
+  async remove(path) {
+    await del(path)
   },
 }
 

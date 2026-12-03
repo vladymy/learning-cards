@@ -1,5 +1,5 @@
 import { clearCookie, createUser, getSessionUser, sessionCookie, USERNAME_RE, verifyUser } from './auth.js'
-import { SEED_WORDS } from './seed.js'
+import { createGroup, deleteGroup, GROUP_ID_RE, listGroups, MAX_GROUPS, progressPath, renameGroup, wordsPath } from './groups.js'
 import { storage } from './storage.js'
 
 const json = (data: unknown, status = 200, headers: Record<string, string> = {}) =>
@@ -24,8 +24,6 @@ export async function handle(req: Request): Promise<Response> {
         return json({ error: 'Имя: 3–32 символа, латиница, цифры, _ и -' }, 400)
       if (c.password.length < 6) return json({ error: 'Пароль — минимум 6 символов' }, 400)
       if (!(await createUser(c.username, c.password))) return json({ error: 'Такое имя уже занято' }, 409)
-      await storage.write(`users/${c.username}/words.csv`, SEED_WORDS)
-      await storage.write(`users/${c.username}/progress.json`, '{}')
       return withCookie({ username: c.username }, sessionCookie(c.username), 201)
     }
 
@@ -43,24 +41,54 @@ export async function handle(req: Request): Promise<Response> {
 
     if (route === 'GET /api/me') return json({ username })
 
-    if (route === 'GET /api/words') {
-      const csv = (await storage.read(`users/${username}/words.csv`)) ?? SEED_WORDS
-      return new Response(csv, { headers: { 'content-type': 'text/csv; charset=utf-8' } })
-    }
-    if (route === 'PUT /api/words') {
-      await storage.write(`users/${username}/words.csv`, await req.text())
-      return json({ ok: true })
+    if (route === 'GET /api/groups') return json(await listGroups(username))
+
+    if (route === 'POST /api/groups') {
+      const body = (await req.json().catch(() => null)) as { name?: unknown; csv?: unknown } | null
+      const name = typeof body?.name === 'string' ? body.name.trim() : ''
+      if (!name || name.length > 50) return json({ error: 'Название: от 1 до 50 символов' }, 400)
+      if ((await listGroups(username)).length >= MAX_GROUPS) return json({ error: 'Слишком много групп' }, 400)
+      const csv = typeof body?.csv === 'string' ? body.csv : 'word,translation\n'
+      return json(await createGroup(username, name, csv), 201)
     }
 
-    if (route === 'GET /api/progress') {
-      const raw = (await storage.read(`users/${username}/progress.json`)) ?? '{}'
-      return new Response(raw, { headers: { 'content-type': 'application/json' } })
-    }
-    if (route === 'PUT /api/progress') {
-      const body = await req.json().catch(() => null)
-      if (typeof body !== 'object' || body === null || Array.isArray(body)) return json({ error: 'Неверный формат' }, 400)
-      await storage.write(`users/${username}/progress.json`, JSON.stringify(body))
-      return json({ ok: true })
+    const m = new URL(req.url).pathname.replace(/\/$/, '').match(/^\/api\/groups\/([^/]+)(?:\/(words|progress))?$/)
+    if (m) {
+      const [, id, part] = m
+      const groups = await listGroups(username)
+      if (!GROUP_ID_RE.test(id) || !groups.some((g) => g.id === id)) return json({ error: 'Группа не найдена' }, 404)
+
+      if (!part && req.method === 'PUT') {
+        const body = (await req.json().catch(() => null)) as { name?: unknown } | null
+        const name = typeof body?.name === 'string' ? body.name.trim() : ''
+        if (!name || name.length > 50) return json({ error: 'Название: от 1 до 50 символов' }, 400)
+        return json(await renameGroup(username, id, name))
+      }
+      if (!part && req.method === 'DELETE') {
+        if (groups.length <= 1) return json({ error: 'Нельзя удалить последнюю группу' }, 400)
+        await deleteGroup(username, id)
+        return json({ ok: true })
+      }
+
+      if (part === 'words' && req.method === 'GET') {
+        const csv = (await storage.read(wordsPath(username, id))) ?? 'word,translation\n'
+        return new Response(csv, { headers: { 'content-type': 'text/csv; charset=utf-8' } })
+      }
+      if (part === 'words' && req.method === 'PUT') {
+        await storage.write(wordsPath(username, id), await req.text())
+        return json({ ok: true })
+      }
+
+      if (part === 'progress' && req.method === 'GET') {
+        const raw = (await storage.read(progressPath(username, id))) ?? '{}'
+        return new Response(raw, { headers: { 'content-type': 'application/json' } })
+      }
+      if (part === 'progress' && req.method === 'PUT') {
+        const body = await req.json().catch(() => null)
+        if (typeof body !== 'object' || body === null || Array.isArray(body)) return json({ error: 'Неверный формат' }, 400)
+        await storage.write(progressPath(username, id), JSON.stringify(body))
+        return json({ ok: true })
+      }
     }
 
     return json({ error: 'Не найдено' }, 404)
