@@ -29,6 +29,15 @@ export function useCreateGroup() {
   })
 }
 
+export function useCreateGroups() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: async (groups: { name: string; csv: string }[]) =>
+      (await (await api('/groups/batch', sendJson('POST', { groups }))).json()) as Group[],
+    onSuccess: (created) => qc.setQueryData<Group[]>(GROUPS, (prev = []) => [...prev, ...created]),
+  })
+}
+
 export function useRenameGroup() {
   const qc = useQueryClient()
   return useMutation({

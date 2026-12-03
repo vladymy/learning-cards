@@ -12,7 +12,7 @@ export interface Group {
 }
 
 export const GROUP_ID_RE = /^[a-z0-9]{1,16}$/
-export const MAX_GROUPS = 50
+export const MAX_GROUPS = 500
 
 const indexPath = (u: string) => `users/${u}/groups.json`
 export const wordsPath = (u: string, id: string) => `users/${u}/groups/${id}/words.csv`
@@ -38,6 +38,23 @@ export async function createGroup(u: string, name: string, csv: string): Promise
   await storage.write(progressPath(u, group.id), '{}')
   await saveGroups(u, [...groups, group])
   return group
+}
+
+// Пакетное создание: индекс групп записывается один раз, файлы — порциями параллельно.
+export async function createGroups(u: string, items: { name: string; csv: string }[]): Promise<Group[]> {
+  const groups = await listGroups(u)
+  const created = items.map((item) => ({ id: randomBytes(4).toString('hex'), name: item.name }))
+  const CHUNK = 10
+  for (let i = 0; i < created.length; i += CHUNK) {
+    await Promise.all(
+      created.slice(i, i + CHUNK).flatMap((g, j) => [
+        storage.write(wordsPath(u, g.id), items[i + j].csv),
+        storage.write(progressPath(u, g.id), '{}'),
+      ]),
+    )
+  }
+  await saveGroups(u, [...groups, ...created])
+  return created
 }
 
 export async function renameGroup(u: string, id: string, name: string): Promise<Group | null> {

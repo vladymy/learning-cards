@@ -1,5 +1,5 @@
 import { clearCookie, createUser, getSessionUser, sessionCookie, USERNAME_RE, verifyUser } from './auth.js'
-import { createGroup, deleteGroup, GROUP_ID_RE, listGroups, MAX_GROUPS, progressPath, renameGroup, wordsPath } from './groups.js'
+import { createGroup, createGroups, deleteGroup, GROUP_ID_RE, listGroups, MAX_GROUPS, progressPath, renameGroup, wordsPath } from './groups.js'
 import { storage } from './storage.js'
 
 const json = (data: unknown, status = 200, headers: Record<string, string> = {}) =>
@@ -50,6 +50,18 @@ export async function handle(req: Request): Promise<Response> {
       if ((await listGroups(username)).length >= MAX_GROUPS) return json({ error: 'Слишком много групп' }, 400)
       const csv = typeof body?.csv === 'string' ? body.csv : 'word,translation\n'
       return json(await createGroup(username, name, csv), 201)
+    }
+
+    if (route === 'POST /api/groups/batch') {
+      const body = (await req.json().catch(() => null)) as { groups?: unknown } | null
+      const items = Array.isArray(body?.groups) ? (body.groups as { name?: unknown; csv?: unknown }[]) : []
+      const valid = items.every(
+        (g) => typeof g?.name === 'string' && g.name.trim() && g.name.length <= 50 && typeof g.csv === 'string',
+      )
+      if (items.length === 0 || !valid) return json({ error: 'Неверный формат' }, 400)
+      if ((await listGroups(username)).length + items.length > MAX_GROUPS) return json({ error: 'Слишком много групп' }, 400)
+      const list = items.map((g) => ({ name: (g.name as string).trim(), csv: g.csv as string }))
+      return json(await createGroups(username, list), 201)
     }
 
     const m = new URL(req.url).pathname.replace(/\/$/, '').match(/^\/api\/groups\/([^/]+)(?:\/(words|progress))?$/)

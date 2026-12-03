@@ -3,6 +3,7 @@ import { parseWords, stringifyWords } from '../lib/csv'
 import {
   fetchGroupCsv,
   useCreateGroup,
+  useCreateGroups,
   useDeleteGroup,
   useRenameGroup,
   type Group,
@@ -60,7 +61,9 @@ export default function Settings({ groups, onCreated }: Props) {
   const [newName, setNewName] = useState('')
   const [error, setError] = useState<string | null>(null)
   const fileRef = useRef<HTMLInputElement>(null)
+  const [info, setInfo] = useState<string | null>(null)
   const create = useCreateGroup()
+  const createMany = useCreateGroups()
 
   const createGroup = (name: string, csv?: string) =>
     create.mutate(
@@ -68,6 +71,7 @@ export default function Settings({ groups, onCreated }: Props) {
       {
         onSuccess: (group) => {
           setError(null)
+          setInfo(null)
           setNewName('')
           onCreated(group)
         },
@@ -80,13 +84,31 @@ export default function Settings({ groups, onCreated }: Props) {
     if (newName.trim()) createGroup(newName.trim())
   }
 
+  // Каждый файл становится отдельной группой; несколько файлов отправляются одним запросом.
   const upload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0]
+    const files = Array.from(e.target.files ?? [])
     e.target.value = ''
-    if (!file) return
-    const words = parseWords(await file.text())
-    if (words.length === 0) return setError('В файле нет слов. Ожидается формат: word,translation')
-    createGroup(file.name.replace(/\.csv$/i, '').slice(0, 50) || 'Новая группа', stringifyWords(words))
+    if (files.length === 0) return
+    files.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }))
+
+    const groups: { name: string; csv: string }[] = []
+    const skipped: string[] = []
+    for (const file of files) {
+      const words = parseWords(await file.text())
+      if (words.length === 0) skipped.push(file.name)
+      else groups.push({ name: file.name.replace(/\.csv$/i, '').slice(0, 50) || 'Новая группа', csv: stringifyWords(words) })
+    }
+
+    const skippedNote = skipped.length ? `, пропущено без слов: ${skipped.join(', ')}` : ''
+    if (groups.length === 0) return setError(`В файлах нет слов. Ожидается формат: word,translation${skippedNote}`)
+    createMany.mutate(groups, {
+      onSuccess: (created) => {
+        setError(null)
+        setInfo(`Создано групп: ${created.length}${skippedNote}`)
+        onCreated(created[0])
+      },
+      onError: (e) => setError(e.message),
+    })
   }
 
   return (
@@ -99,12 +121,14 @@ export default function Settings({ groups, onCreated }: Props) {
           <button type="button" className="btn whitespace-nowrap" onClick={() => fileRef.current?.click()}>
             Загрузить CSV
           </button>
-          <input ref={fileRef} type="file" accept=".csv,text/csv" hidden onChange={upload} />
+          <input ref={fileRef} type="file" accept=".csv,text/csv" multiple hidden onChange={upload} />
         </form>
-        <p className="text-sm text-muted">Загруженный файл станет отдельной группой с названием по имени файла. Формат: word,translation.</p>
+        <p className="text-sm text-muted">Каждый загруженный файл станет отдельной группой с названием по имени файла (можно выбрать сразу несколько). Формат: word,translation.</p>
       </section>
 
       {error && <p className="text-rose-500">{error}</p>}
+      {createMany.isPending && <p className="text-muted">Загрузка групп…</p>}
+      {info && <p className="text-emerald-600 dark:text-emerald-400">{info}</p>}
 
       <section className="space-y-3">
         <h2 className="text-lg font-semibold">Мои группы</h2>
